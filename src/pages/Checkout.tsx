@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { FramedSection } from '../components/CookieDecor'
 import DatePicker from '../components/DatePicker'
 import TimeSelect from '../components/TimeSelect'
