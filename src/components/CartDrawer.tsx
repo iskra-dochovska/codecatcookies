@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { useCookies } from '../data/CookiesContext'
 import { useMerch } from '../data/MerchContext'
-import { MIN_CHECKOUT_ITEMS, useCart } from '../cart/CartContext'
+import { useCart } from '../cart/CartContext'
 import { useLanguage } from '../i18n/LanguageContext'
 import { t, ui } from '../i18n/translations'
 
@@ -140,22 +140,13 @@ export function CartDrawer({ open, onClose }: { open: boolean; onClose: () => vo
               </div>
             </div>
 
-            {cookieCount >= MIN_CHECKOUT_ITEMS ? (
-              <Link
-                to="/checkout"
-                onClick={onClose}
-                className="rounded-full bg-cookie-rust px-4 py-2 text-center text-sm font-bold text-cookie-cream uppercase"
-              >
-                {t(ui, 'checkout', lang)}
-              </Link>
-            ) : (
-              <p className="text-center text-xs font-bold text-cookie-charcoal/60 uppercase">
-                {t(ui, 'checkoutMinNotice', lang).replace(
-                  '{n}',
-                  String(MIN_CHECKOUT_ITEMS - cookieCount),
-                )}
-              </p>
-            )}
+            <Link
+              to="/checkout"
+              onClick={onClose}
+              className="rounded-full bg-cookie-rust px-4 py-2 text-center text-sm font-bold text-cookie-cream uppercase"
+            >
+              {t(ui, 'checkout', lang)}
+            </Link>
           </>
         )}
       </div>

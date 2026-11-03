@@ -68,7 +68,6 @@ function getBuySteps(lang: Lang) {
         description: (
           <>
             Додадете во кошничка тоа што ви изгледа највкусно на нашата КОЛАЧИЊА страница.
-            Имајте на ум дека минимална нарачка е 4 кукиси.
           </>
         ),
       },
@@ -100,8 +99,7 @@ function getBuySteps(lang: Lang) {
       title: 'Choose your cookies',
       description: (
         <>
-          Add to cart whatever looks most delicious to you from our COOKIES page. Keep in
-          mind that there&apos;s a minimum of 4 cookies per order.
+          Add to cart whatever looks most delicious to you from our COOKIES page.
         </>
       ),
     },

@@ -5,7 +5,7 @@ import DatePicker from '../components/DatePicker'
 import TimeSelect from '../components/TimeSelect'
 import { useCookies } from '../data/CookiesContext'
 import { useMerch } from '../data/MerchContext'
-import { MIN_CHECKOUT_ITEMS, useCart } from '../cart/CartContext'
+import { useCart } from '../cart/CartContext'
 import { useLanguage } from '../i18n/LanguageContext'
 import { t, ui } from '../i18n/translations'
 import { calculateDiscount, type DiscountConfig } from '../lib/discount'
@@ -58,7 +58,6 @@ function Checkout() {
     return merchItem ? [{ slug, name: merchItem.name, price: merchItem.price, quantity }] : []
   })
   const lines = [...cookieLines, ...merchLines]
-  const cookieCount = cookieLines.reduce((sum, line) => sum + line.quantity, 0)
   const total = lines.reduce((sum, line) => sum + line.price * line.quantity, 0)
 
   const [fullName, setFullName] = useState('')
@@ -226,26 +225,6 @@ function Checkout() {
       <section className="mx-auto flex w-full max-w-xl flex-col gap-6 px-6 py-16 text-center">
         <CheckoutHead />
         <p className="font-bold text-cookie-charcoal/60 uppercase">{t(ui, 'loading', lang)}</p>
-      </section>
-    )
-  }
-
-  if (cookieCount < MIN_CHECKOUT_ITEMS) {
-    return (
-      <section className="mx-auto flex w-full max-w-xl flex-col gap-6 px-6 py-16 text-center">
-        <CheckoutHead />
-        <h1 className="text-3xl font-black text-cookie-brown uppercase">
-          {t(ui, 'checkout', lang)}
-        </h1>
-        <p className="font-bold text-cookie-charcoal/80 uppercase">
-          {t(ui, 'checkoutMinNotice', lang).replace('{n}', String(MIN_CHECKOUT_ITEMS - cookieCount))}
-        </p>
-        <Link
-          to="/cookies"
-          className="mx-auto rounded-full bg-cookie-rust px-6 py-2 text-sm font-bold text-cookie-cream uppercase"
-        >
-          {t(ui, 'backToCookies', lang)}
-        </Link>
       </section>
     )
   }
