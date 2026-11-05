@@ -84,23 +84,18 @@ function Checkout() {
         )
       : total
 
-  const minDate = useMemo(() => {
-    const tomorrow = new Date()
-    tomorrow.setDate(tomorrow.getDate() + 1)
-    return toISODate(tomorrow)
-  }, [])
-
-  const earliestPickup = useMemo(() => new Date(Date.now() + 24 * 60 * 60 * 1000), [])
+  const minDate = useMemo(() => toISODate(new Date()), [])
 
   const availableTimes = useMemo(() => {
     if (!date) return TIME_SLOTS
     const [year, month, day] = date.split('-').map(Number)
+    const now = Date.now()
     return TIME_SLOTS.filter((slot) => {
       const [hour, minute] = slot.split(':').map(Number)
       const slotDate = new Date(year, month - 1, day, hour, minute)
-      return slotDate.getTime() >= earliestPickup.getTime()
+      return slotDate.getTime() >= now
     })
-  }, [date, earliestPickup])
+  }, [date])
 
   useEffect(() => {
     if (!submitted) return
