@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { useCookies } from '../data/CookiesContext'
 import { useMerch } from '../data/MerchContext'
-import { useCart } from '../cart/CartContext'
+import { MIN_CHECKOUT_ITEMS, useCart } from '../cart/CartContext'
 import { useLanguage } from '../i18n/LanguageContext'
 import { t, ui } from '../i18n/translations'
 
@@ -25,6 +25,7 @@ export function CartDrawer({ open, onClose }: { open: boolean; onClose: () => vo
   const lines = [...cookieLines, ...merchLines]
 
   const cookieCount = cookieLines.reduce((sum, line) => sum + line.quantity, 0)
+  const itemCount = lines.reduce((sum, line) => sum + line.quantity, 0)
   const total = lines.reduce((sum, line) => sum + line.price * line.quantity, 0)
 
   return createPortal(
@@ -140,13 +141,22 @@ export function CartDrawer({ open, onClose }: { open: boolean; onClose: () => vo
               </div>
             </div>
 
-            <Link
-              to="/checkout"
-              onClick={onClose}
-              className="rounded-full bg-cookie-rust px-4 py-2 text-center text-sm font-bold text-cookie-cream uppercase"
-            >
-              {t(ui, 'checkout', lang)}
-            </Link>
+            {itemCount >= MIN_CHECKOUT_ITEMS ? (
+              <Link
+                to="/checkout"
+                onClick={onClose}
+                className="rounded-full bg-cookie-rust px-4 py-2 text-center text-sm font-bold text-cookie-cream uppercase"
+              >
+                {t(ui, 'checkout', lang)}
+              </Link>
+            ) : (
+              <p className="text-center text-xs font-bold text-cookie-charcoal/60 uppercase">
+                {t(ui, 'checkoutMinNotice', lang).replace(
+                  '{n}',
+                  String(MIN_CHECKOUT_ITEMS - itemCount),
+                )}
+              </p>
+            )}
           </>
         )}
       </div>

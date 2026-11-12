@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { FramedSection } from '../components/CookieDecor'
 import DatePicker from '../components/DatePicker'
 import TimeSelect from '../components/TimeSelect'
 import { useCookies } from '../data/CookiesContext'
 import { useMerch } from '../data/MerchContext'
-import { useCart } from '../cart/CartContext'
+import { MIN_CHECKOUT_ITEMS, useCart } from '../cart/CartContext'
 import { useLanguage } from '../i18n/LanguageContext'
 import { t, ui } from '../i18n/translations'
 import { calculateDiscount, type DiscountConfig } from '../lib/discount'
@@ -58,6 +58,7 @@ function Checkout() {
     return merchItem ? [{ slug, name: merchItem.name, price: merchItem.price, quantity }] : []
   })
   const lines = [...cookieLines, ...merchLines]
+  const itemCount = lines.reduce((sum, line) => sum + line.quantity, 0)
   const total = lines.reduce((sum, line) => sum + line.price * line.quantity, 0)
 
   const [fullName, setFullName] = useState('')
@@ -84,18 +85,23 @@ function Checkout() {
         )
       : total
 
-  const minDate = useMemo(() => toISODate(new Date()), [])
+  const minDate = useMemo(() => {
+    const tomorrow = new Date()
+    tomorrow.setDate(tomorrow.getDate() + 1)
+    return toISODate(tomorrow)
+  }, [])
+
+  const earliestPickup = useMemo(() => new Date(Date.now() + 24 * 60 * 60 * 1000), [])
 
   const availableTimes = useMemo(() => {
     if (!date) return TIME_SLOTS
     const [year, month, day] = date.split('-').map(Number)
-    const now = Date.now()
     return TIME_SLOTS.filter((slot) => {
       const [hour, minute] = slot.split(':').map(Number)
       const slotDate = new Date(year, month - 1, day, hour, minute)
-      return slotDate.getTime() >= now
+      return slotDate.getTime() >= earliestPickup.getTime()
     })
-  }, [date])
+  }, [date, earliestPickup])
 
   useEffect(() => {
     if (!submitted) return
@@ -220,6 +226,26 @@ function Checkout() {
       <section className="mx-auto flex w-full max-w-xl flex-col gap-6 px-6 py-16 text-center">
         <CheckoutHead />
         <p className="font-bold text-cookie-charcoal/60 uppercase">{t(ui, 'loading', lang)}</p>
+      </section>
+    )
+  }
+
+  if (itemCount < MIN_CHECKOUT_ITEMS) {
+    return (
+      <section className="mx-auto flex w-full max-w-xl flex-col gap-6 px-6 py-16 text-center">
+        <CheckoutHead />
+        <h1 className="text-3xl font-black text-cookie-brown uppercase">
+          {t(ui, 'checkout', lang)}
+        </h1>
+        <p className="font-bold text-cookie-charcoal/80 uppercase">
+          {t(ui, 'checkoutMinNotice', lang).replace('{n}', String(MIN_CHECKOUT_ITEMS - itemCount))}
+        </p>
+        <Link
+          to="/cookies"
+          className="mx-auto rounded-full bg-cookie-rust px-6 py-2 text-sm font-bold text-cookie-cream uppercase"
+        >
+          {t(ui, 'backToCookies', lang)}
+        </Link>
       </section>
     )
   }

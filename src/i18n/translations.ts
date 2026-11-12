@@ -50,6 +50,10 @@ export const ui: Dict = {
   },
   loading: { en: 'Loading...', mk: 'Се вчитува...' },
   checkout: { en: 'Checkout', mk: 'Нарачај' },
+  checkoutMinNotice: {
+    en: 'Minimum order is 4 items, add {n} more to checkout.',
+    mk: 'Минималната нарачка е 4 артикли, додадете уште {n} за нарачка.',
+  },
   checkoutTitle: { en: 'Complete your order', mk: 'Завршете ја нарачката' },
   orderSummary: { en: 'Order summary', mk: 'Преглед на нарачка' },
   fullName: { en: 'Full name', mk: 'Име и презиме' },

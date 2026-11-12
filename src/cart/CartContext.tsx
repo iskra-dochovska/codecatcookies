@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 
+export const MIN_CHECKOUT_ITEMS = 4
+
 type CartItems = Record<string, number>
 
 type CartContextValue = {
