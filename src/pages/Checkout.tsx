@@ -21,6 +21,10 @@ mapboxgl.accessToken = MAPBOX_TOKEN
 const ADDRESS_SEARCH_DEBOUNCE_MS = 250
 const ADDRESS_SEARCH_MIN_LENGTH = 3
 
+// Delivery fee/address lookup is unreliable (Mapbox retrieve returning not_found
+// after a valid selection) - hidden from customers until that's fixed.
+const DELIVERY_ENABLED = false
+
 type MapboxSuggestion = { mapboxId: string; name: string; address: string }
 
 function pad(value: number) {
@@ -509,32 +513,34 @@ function Checkout() {
           </div>
         </label>
 
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => setFulfillmentType('pickup')}
-            className={`flex-1 rounded-xl border px-4 py-2 text-sm font-bold uppercase ${
-              fulfillmentType === 'pickup'
-                ? 'border-cookie-rust bg-cookie-rust text-cookie-cream'
-                : 'border-cookie-charcoal/20 bg-white text-cookie-charcoal/70'
-            }`}
-          >
-            {t(ui, 'fulfillmentPickup', lang)}
-          </button>
-          <button
-            type="button"
-            onClick={() => setFulfillmentType('delivery')}
-            className={`flex-1 rounded-xl border px-4 py-2 text-sm font-bold uppercase ${
-              fulfillmentType === 'delivery'
-                ? 'border-cookie-rust bg-cookie-rust text-cookie-cream'
-                : 'border-cookie-charcoal/20 bg-white text-cookie-charcoal/70'
-            }`}
-          >
-            {t(ui, 'fulfillmentDelivery', lang)}
-          </button>
-        </div>
+        {DELIVERY_ENABLED && (
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setFulfillmentType('pickup')}
+              className={`flex-1 rounded-xl border px-4 py-2 text-sm font-bold uppercase ${
+                fulfillmentType === 'pickup'
+                  ? 'border-cookie-rust bg-cookie-rust text-cookie-cream'
+                  : 'border-cookie-charcoal/20 bg-white text-cookie-charcoal/70'
+              }`}
+            >
+              {t(ui, 'fulfillmentPickup', lang)}
+            </button>
+            <button
+              type="button"
+              onClick={() => setFulfillmentType('delivery')}
+              className={`flex-1 rounded-xl border px-4 py-2 text-sm font-bold uppercase ${
+                fulfillmentType === 'delivery'
+                  ? 'border-cookie-rust bg-cookie-rust text-cookie-cream'
+                  : 'border-cookie-charcoal/20 bg-white text-cookie-charcoal/70'
+              }`}
+            >
+              {t(ui, 'fulfillmentDelivery', lang)}
+            </button>
+          </div>
+        )}
 
-        {fulfillmentType === 'delivery' && (
+        {DELIVERY_ENABLED && fulfillmentType === 'delivery' && (
           <div className="flex flex-col gap-1">
             <label className="flex flex-col gap-1">
               <span className="text-sm font-bold text-cookie-brown uppercase">
