@@ -3,7 +3,7 @@ import { FEE_BANDS, HOME_LAT, HOME_LNG, MAX_RADIUS_KM, ROAD_FACTOR, feeForDistan
 const MAPBOX_TOKEN = process.env.VITE_MAPBOX_TOKEN
 
 export type DeliveryQuote =
-  | { status: 'ok'; distanceKm: number; fee: number }
+  | { status: 'ok'; distanceKm: number; fee: number; lat: number; lng: number }
   | { status: 'not_found' }
   | { status: 'out_of_zone'; distanceKm: number }
 
@@ -22,13 +22,19 @@ async function retrieveMapboxCoords(mapboxId: string, sessionToken: string): Pro
 
   try {
     const response = await fetch(url)
-    if (!response.ok) return null
+    if (!response.ok) {
+      console.error('mapbox retrieve failed', response.status, await response.text().catch(() => ''))
+      return null
+    }
 
     const body = (await response.json()) as {
       features?: { geometry: { coordinates: [number, number] } }[]
     }
     const feature = body.features?.[0]
-    if (!feature) return null
+    if (!feature) {
+      console.error('mapbox retrieve returned no features', JSON.stringify(body))
+      return null
+    }
 
     const [lng, lat] = feature.geometry.coordinates
     return { lat, lng }
@@ -49,7 +55,7 @@ export async function getDeliveryQuote(mapboxId: string, sessionToken: string): 
   const fee = feeForDistance(distanceKm)
   if (fee === null) return { status: 'out_of_zone', distanceKm }
 
-  return { status: 'ok', distanceKm, fee }
+  return { status: 'ok', distanceKm, fee, lat: coords.lat, lng: coords.lng }
 }
 
 export { FEE_BANDS, MAX_RADIUS_KM }

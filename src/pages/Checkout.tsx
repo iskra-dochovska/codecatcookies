@@ -116,9 +116,9 @@ function Checkout() {
   const [deliveryQuery, setDeliveryQuery] = useState('')
   const [suggestions, setSuggestions] = useState<MapboxSuggestion[]>([])
   const [sessionToken, setSessionToken] = useState<string | null>(null)
-  const [selected, setSelected] = useState<{ mapboxId: string; address: string; lat: number; lng: number } | null>(
-    null,
-  )
+  const [selected, setSelected] = useState<
+    { mapboxId: string; address: string; lat: number | null; lng: number | null } | null
+  >(null)
   const [deliveryQuote, setDeliveryQuote] = useState<DeliveryQuoteState>({ status: 'idle' })
 
   const discountedTotal =
@@ -254,23 +254,10 @@ function Checkout() {
   const handleSelectSuggestion = async (suggestion: MapboxSuggestion) => {
     setSuggestions([])
     setDeliveryQuery(suggestion.address)
+    setSelected({ mapboxId: suggestion.mapboxId, address: suggestion.address, lat: null, lng: null })
     setDeliveryQuote({ status: 'checking' })
 
     try {
-      const retrieveUrl = `https://api.mapbox.com/search/searchbox/v1/retrieve/${encodeURIComponent(suggestion.mapboxId)}?access_token=${MAPBOX_TOKEN}&session_token=${sessionToken}`
-      const retrieveResponse = await fetch(retrieveUrl)
-      const retrieveBody = await retrieveResponse.json().catch(() => null)
-      const feature = retrieveBody?.features?.[0]
-      if (!feature) {
-        setDeliveryQuote({ status: 'error' })
-        return
-      }
-
-      const [lng, lat] = feature.geometry.coordinates
-      const address = feature.properties?.full_address ?? feature.properties?.name ?? suggestion.address
-      setSelected({ mapboxId: suggestion.mapboxId, address, lat, lng })
-      setDeliveryQuery(address)
-
       const quoteResponse = await fetch('/api/delivery-quote', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -279,6 +266,7 @@ function Checkout() {
       const quoteBody = await quoteResponse.json().catch(() => null)
       if (quoteBody?.status === 'ok') {
         setDeliveryQuote({ status: 'ok', distanceKm: quoteBody.distanceKm, fee: quoteBody.fee })
+        setSelected({ mapboxId: suggestion.mapboxId, address: suggestion.address, lat: quoteBody.lat, lng: quoteBody.lng })
       } else if (quoteBody?.status === 'not_found') {
         setDeliveryQuote({ status: 'not_found' })
       } else if (quoteBody?.status === 'out_of_zone') {
@@ -601,7 +589,9 @@ function Checkout() {
               </p>
             )}
 
-            {selected && <DeliveryMapPreview lat={selected.lat} lng={selected.lng} />}
+            {selected && selected.lat != null && selected.lng != null && (
+              <DeliveryMapPreview lat={selected.lat} lng={selected.lng} />
+            )}
           </div>
         )}
 
