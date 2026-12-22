@@ -7,6 +7,9 @@ export const ROAD_FACTOR = 1.3
 
 export const MAX_RADIUS_KM = 15
 
+// Rough bounding box around greater Skopje, used to bias address search results.
+export const SKOPJE_BBOX: [number, number, number, number] = [21.28, 41.92, 21.56, 42.08]
+
 export const FEE_BANDS: { maxKm: number; fee: number }[] = [
   { maxKm: 3, fee: 100 },
   { maxKm: 6, fee: 150 },

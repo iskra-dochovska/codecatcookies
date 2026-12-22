@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import mapboxgl from 'mapbox-gl'
+import 'mapbox-gl/dist/mapbox-gl.css'
 import { FramedSection } from '../components/CookieDecor'
 import DatePicker from '../components/DatePicker'
 import TimeSelect from '../components/TimeSelect'
@@ -9,8 +11,17 @@ import { MIN_CHECKOUT_ITEMS, useCart } from '../cart/CartContext'
 import { useLanguage } from '../i18n/LanguageContext'
 import { t, ui } from '../i18n/translations'
 import { calculateDiscount, type DiscountConfig } from '../lib/discount'
+import { HOME_LAT, HOME_LNG, SKOPJE_BBOX } from '../lib/deliveryConstants'
 
 const PICKUP_ADDRESS = 'Vancho Mickov 2b, 1000 Skopje'
+
+const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN as string
+mapboxgl.accessToken = MAPBOX_TOKEN
+
+const ADDRESS_SEARCH_DEBOUNCE_MS = 250
+const ADDRESS_SEARCH_MIN_LENGTH = 3
+
+type MapboxSuggestion = { mapboxId: string; name: string; address: string }
 
 function pad(value: number) {
   return value.toString().padStart(2, '0')
@@ -40,6 +51,24 @@ type DeliveryQuoteState =
   | { status: 'not_found' }
   | { status: 'out_of_zone' }
   | { status: 'error' }
+
+function DeliveryMapPreview({ lat, lng }: { lat: number; lng: number }) {
+  const containerRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!containerRef.current) return
+    const map = new mapboxgl.Map({
+      container: containerRef.current,
+      style: 'mapbox://styles/mapbox/streets-v12',
+      center: [lng, lat],
+      zoom: 15,
+    })
+    new mapboxgl.Marker({ color: '#a13a1e' }).setLngLat([lng, lat]).addTo(map)
+    return () => map.remove()
+  }, [lat, lng])
+
+  return <div ref={containerRef} className="h-44 w-full overflow-hidden rounded-xl border border-cookie-charcoal/20" />
+}
 
 function CheckoutHead() {
   return (
@@ -84,8 +113,12 @@ function Checkout() {
   const [promoValid, setPromoValid] = useState(false)
   const [promoDiscount, setPromoDiscount] = useState<DiscountConfig | null>(null)
   const [fulfillmentType, setFulfillmentType] = useState<'pickup' | 'delivery'>('pickup')
-  const [deliveryAddress, setDeliveryAddress] = useState('')
-  const [quotedAddress, setQuotedAddress] = useState<string | null>(null)
+  const [deliveryQuery, setDeliveryQuery] = useState('')
+  const [suggestions, setSuggestions] = useState<MapboxSuggestion[]>([])
+  const [sessionToken, setSessionToken] = useState<string | null>(null)
+  const [selected, setSelected] = useState<{ mapboxId: string; address: string; lat: number; lng: number } | null>(
+    null,
+  )
   const [deliveryQuote, setDeliveryQuote] = useState<DeliveryQuoteState>({ status: 'idle' })
 
   const discountedTotal =
@@ -170,51 +203,100 @@ function Checkout() {
     }
   }
 
-  const handleDeliveryAddressChange = (value: string) => {
-    setDeliveryAddress(value)
-    setDeliveryQuote({ status: 'idle' })
-  }
+  useEffect(() => {
+    if (fulfillmentType === 'delivery' && !sessionToken) {
+      setSessionToken(crypto.randomUUID())
+    }
+  }, [fulfillmentType, sessionToken])
 
-  const handleDeliveryAddressBlur = async () => {
-    const address = deliveryAddress.trim()
-    if (!address) {
-      setDeliveryQuote({ status: 'idle' })
+  useEffect(() => {
+    if (fulfillmentType !== 'delivery' || selected || !sessionToken) {
+      setSuggestions([])
+      return
+    }
+    const query = deliveryQuery.trim()
+    if (query.length < ADDRESS_SEARCH_MIN_LENGTH) {
+      setSuggestions([])
       return
     }
 
+    const timeout = setTimeout(async () => {
+      try {
+        const url = `https://api.mapbox.com/search/searchbox/v1/suggest?q=${encodeURIComponent(query)}&access_token=${MAPBOX_TOKEN}&session_token=${sessionToken}&language=en&country=MK&proximity=${HOME_LNG},${HOME_LAT}&bbox=${SKOPJE_BBOX.join(',')}&limit=5`
+        const response = await fetch(url)
+        const body = await response.json().catch(() => null)
+        if (deliveryQuery.trim() !== query) return
+        const results: MapboxSuggestion[] = (body?.suggestions ?? []).map(
+          (item: { mapbox_id: string; name: string; full_address?: string; place_formatted?: string }) => ({
+            mapboxId: item.mapbox_id,
+            name: item.name,
+            address: item.full_address ?? item.place_formatted ?? item.name,
+          }),
+        )
+        setSuggestions(results)
+      } catch {
+        setSuggestions([])
+      }
+    }, ADDRESS_SEARCH_DEBOUNCE_MS)
+
+    return () => clearTimeout(timeout)
+  }, [deliveryQuery, fulfillmentType, selected, sessionToken])
+
+  const handleDeliveryQueryChange = (value: string) => {
+    if (selected) {
+      setSelected(null)
+      setSessionToken(null)
+    }
+    setDeliveryQuery(value)
+    setDeliveryQuote({ status: 'idle' })
+  }
+
+  const handleSelectSuggestion = async (suggestion: MapboxSuggestion) => {
+    setSuggestions([])
+    setDeliveryQuery(suggestion.address)
     setDeliveryQuote({ status: 'checking' })
 
     try {
-      const response = await fetch('/api/delivery-quote', {
+      const retrieveUrl = `https://api.mapbox.com/search/searchbox/v1/retrieve/${encodeURIComponent(suggestion.mapboxId)}?access_token=${MAPBOX_TOKEN}&session_token=${sessionToken}`
+      const retrieveResponse = await fetch(retrieveUrl)
+      const retrieveBody = await retrieveResponse.json().catch(() => null)
+      const feature = retrieveBody?.features?.[0]
+      if (!feature) {
+        setDeliveryQuote({ status: 'error' })
+        return
+      }
+
+      const [lng, lat] = feature.geometry.coordinates
+      const address = feature.properties?.full_address ?? feature.properties?.name ?? suggestion.address
+      setSelected({ mapboxId: suggestion.mapboxId, address, lat, lng })
+      setDeliveryQuery(address)
+
+      const quoteResponse = await fetch('/api/delivery-quote', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ address }),
+        body: JSON.stringify({ mapboxId: suggestion.mapboxId, sessionToken }),
       })
-      const body = await response.json().catch(() => null)
-      if (deliveryAddress.trim() !== address) return
-
-      setQuotedAddress(address)
-      if (body?.status === 'ok') {
-        setDeliveryQuote({ status: 'ok', distanceKm: body.distanceKm, fee: body.fee })
-      } else if (body?.status === 'not_found') {
+      const quoteBody = await quoteResponse.json().catch(() => null)
+      if (quoteBody?.status === 'ok') {
+        setDeliveryQuote({ status: 'ok', distanceKm: quoteBody.distanceKm, fee: quoteBody.fee })
+      } else if (quoteBody?.status === 'not_found') {
         setDeliveryQuote({ status: 'not_found' })
-      } else if (body?.status === 'out_of_zone') {
+      } else if (quoteBody?.status === 'out_of_zone') {
         setDeliveryQuote({ status: 'out_of_zone' })
       } else {
         setDeliveryQuote({ status: 'error' })
       }
     } catch {
-      if (deliveryAddress.trim() !== address) return
       setDeliveryQuote({ status: 'error' })
     }
   }
 
   const deliveryBlocked =
     fulfillmentType === 'delivery' &&
-    (deliveryQuote.status === 'idle' ||
+    (!selected ||
+      deliveryQuote.status === 'idle' ||
       deliveryQuote.status === 'checking' ||
-      deliveryQuote.status === 'out_of_zone' ||
-      quotedAddress !== deliveryAddress.trim())
+      deliveryQuote.status === 'out_of_zone')
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -245,7 +327,13 @@ function Checkout() {
             quantity: line.quantity,
           })),
           fulfillmentType,
-          ...(fulfillmentType === 'delivery' ? { deliveryAddress: deliveryAddress.trim() } : {}),
+          ...(fulfillmentType === 'delivery' && selected
+            ? {
+                deliveryAddress: selected.address,
+                deliveryMapboxId: selected.mapboxId,
+                deliverySessionToken: sessionToken,
+              }
+            : {}),
         }),
       })
 
@@ -459,19 +547,37 @@ function Checkout() {
         </div>
 
         {fulfillmentType === 'delivery' && (
-          <label className="flex flex-col gap-1">
-            <span className="text-sm font-bold text-cookie-brown uppercase">
-              {t(ui, 'deliveryAddressLabel', lang)}
-            </span>
-            <input
-              type="text"
-              required
-              value={deliveryAddress}
-              onChange={(event) => handleDeliveryAddressChange(event.target.value)}
-              onBlur={handleDeliveryAddressBlur}
-              placeholder={t(ui, 'deliveryAddressPlaceholder', lang)}
-              className="rounded-xl border border-cookie-charcoal/20 bg-white px-4 py-2 text-cookie-charcoal"
-            />
+          <div className="flex flex-col gap-1">
+            <label className="flex flex-col gap-1">
+              <span className="text-sm font-bold text-cookie-brown uppercase">
+                {t(ui, 'deliveryAddressLabel', lang)}
+              </span>
+              <input
+                type="text"
+                required
+                value={deliveryQuery}
+                onChange={(event) => handleDeliveryQueryChange(event.target.value)}
+                placeholder={t(ui, 'deliveryAddressPlaceholder', lang)}
+                className="rounded-xl border border-cookie-charcoal/20 bg-white px-4 py-2 text-cookie-charcoal"
+              />
+            </label>
+
+            {suggestions.length > 0 && (
+              <ul className="flex flex-col overflow-hidden rounded-xl border border-cookie-charcoal/20 bg-white">
+                {suggestions.map((suggestion) => (
+                  <li key={suggestion.mapboxId}>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectSuggestion(suggestion)}
+                      className="w-full px-4 py-2 text-left text-sm text-cookie-charcoal hover:bg-cookie-cream/60"
+                    >
+                      {suggestion.address}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
             {deliveryQuote.status === 'checking' && (
               <p className="text-xs font-bold text-cookie-charcoal/60">
                 {t(ui, 'deliveryChecking', lang)}
@@ -494,7 +600,9 @@ function Checkout() {
                 {t(ui, 'deliveryOutOfZoneNotice', lang)}
               </p>
             )}
-          </label>
+
+            {selected && <DeliveryMapPreview lat={selected.lat} lng={selected.lng} />}
+          </div>
         )}
 
         <div className="flex flex-col gap-4 sm:flex-row">
@@ -549,7 +657,7 @@ function Checkout() {
             </span>
           ) : (
             <span className="font-bold text-cookie-brown uppercase">
-              {t(ui, 'deliveryAddressLabel', lang)}: {deliveryAddress || '-'}
+              {t(ui, 'deliveryAddressLabel', lang)}: {selected?.address || '-'}
             </span>
           )}
           <span className="font-bold text-cookie-brown uppercase">

@@ -1,6 +1,6 @@
 import { FEE_BANDS, HOME_LAT, HOME_LNG, MAX_RADIUS_KM, ROAD_FACTOR, feeForDistance } from '../../src/lib/deliveryConstants'
 
-const NOMINATIM_USER_AGENT = 'codecatcookies-delivery/1.0 (info@codecatcookies.com)'
+const MAPBOX_TOKEN = process.env.VITE_MAPBOX_TOKEN
 
 export type DeliveryQuote =
   | { status: 'ok'; distanceKm: number; fee: number }
@@ -17,26 +17,29 @@ function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number) {
   return earthRadiusKm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
 
-async function geocodeAddress(address: string): Promise<{ lat: number; lng: number } | null> {
-  const query = `${address}, Skopje, North Macedonia`
-  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`
+async function retrieveMapboxCoords(mapboxId: string, sessionToken: string): Promise<{ lat: number; lng: number } | null> {
+  const url = `https://api.mapbox.com/search/searchbox/v1/retrieve/${encodeURIComponent(mapboxId)}?access_token=${MAPBOX_TOKEN}&session_token=${encodeURIComponent(sessionToken)}`
 
   try {
-    const response = await fetch(url, { headers: { 'User-Agent': NOMINATIM_USER_AGENT } })
+    const response = await fetch(url)
     if (!response.ok) return null
 
-    const results = (await response.json()) as { lat: string; lon: string }[]
-    if (!results.length) return null
+    const body = (await response.json()) as {
+      features?: { geometry: { coordinates: [number, number] } }[]
+    }
+    const feature = body.features?.[0]
+    if (!feature) return null
 
-    return { lat: Number(results[0].lat), lng: Number(results[0].lon) }
+    const [lng, lat] = feature.geometry.coordinates
+    return { lat, lng }
   } catch (error) {
-    console.error('geocode failure', error)
+    console.error('mapbox retrieve failure', error)
     return null
   }
 }
 
-export async function getDeliveryQuote(address: string): Promise<DeliveryQuote> {
-  const coords = await geocodeAddress(address)
+export async function getDeliveryQuote(mapboxId: string, sessionToken: string): Promise<DeliveryQuote> {
+  const coords = await retrieveMapboxCoords(mapboxId, sessionToken)
   if (!coords) return { status: 'not_found' }
 
   const distanceKm = haversineKm(HOME_LAT, HOME_LNG, coords.lat, coords.lng) * ROAD_FACTOR

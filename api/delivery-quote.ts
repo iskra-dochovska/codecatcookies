@@ -1,26 +1,10 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { getDeliveryQuote } from './_lib/delivery'
 
-const ADDRESS_MAX_LENGTH = 200
-const SQL_INJECTION_PATTERN =
-  /(\bunion\s+select\b|\bdrop\s+table\b|\binsert\s+into\b.*\bvalues\b|\bdelete\s+from\b|\bor\s+1\s*=\s*1\b|'\s*or\s*'|\/\*|\*\/|;\s*(drop|delete|update|insert)\b|xp_cmdshell)/i
+const ID_MAX_LENGTH = 200
 
-function hasControlChars(value: string) {
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i)
-    if (code <= 8 || code === 11 || code === 12 || (code >= 14 && code <= 31)) return true
-  }
-  return false
-}
-
-function isValidAddress(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    value.trim().length > 0 &&
-    value.length <= ADDRESS_MAX_LENGTH &&
-    !hasControlChars(value) &&
-    !SQL_INJECTION_PATTERN.test(value)
-  )
+function isValidId(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= ID_MAX_LENGTH
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -29,14 +13,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return
   }
 
-  const address = req.body?.address
-  if (!isValidAddress(address)) {
-    res.status(400).json({ error: 'invalid_address' })
+  const mapboxId = req.body?.mapboxId
+  const sessionToken = req.body?.sessionToken
+  if (!isValidId(mapboxId) || !isValidId(sessionToken)) {
+    res.status(400).json({ error: 'invalid_request' })
     return
   }
 
   try {
-    const quote = await getDeliveryQuote(address.trim())
+    const quote = await getDeliveryQuote(mapboxId, sessionToken)
     res.status(200).json(quote)
   } catch (error) {
     console.error('delivery quote failure', error)

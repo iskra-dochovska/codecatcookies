@@ -54,6 +54,8 @@ type CheckoutRequestBody = {
   merchItems?: CheckoutItem[]
   fulfillmentType?: 'pickup' | 'delivery'
   deliveryAddress?: string
+  deliveryMapboxId?: string
+  deliverySessionToken?: string
 }
 
 const NOTES_MAX_LENGTH = 500
@@ -104,7 +106,13 @@ function isCheckoutRequestBody(body: unknown): body is CheckoutRequestBody {
     (b.merchItems === undefined || isCheckoutItemList(b.merchItems)) &&
     (b.fulfillmentType === undefined || b.fulfillmentType === 'pickup' || b.fulfillmentType === 'delivery') &&
     (b.fulfillmentType !== 'delivery' ||
-      (typeof b.deliveryAddress === 'string' && b.deliveryAddress.trim() !== '' && isSafeNotes(b.deliveryAddress)))
+      (typeof b.deliveryAddress === 'string' &&
+        b.deliveryAddress.trim() !== '' &&
+        isSafeNotes(b.deliveryAddress) &&
+        typeof b.deliveryMapboxId === 'string' &&
+        b.deliveryMapboxId.trim() !== '' &&
+        typeof b.deliverySessionToken === 'string' &&
+        b.deliverySessionToken.trim() !== ''))
   )
 }
 
@@ -340,6 +348,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     merchItems = [],
     fulfillmentType = 'pickup',
     deliveryAddress,
+    deliveryMapboxId,
+    deliverySessionToken,
   } = req.body
 
   let deliveryFee = 0
@@ -348,7 +358,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (fulfillmentType === 'delivery') {
     resolvedDeliveryAddress = deliveryAddress!.trim()
-    const quote = await getDeliveryQuote(resolvedDeliveryAddress)
+    const quote = await getDeliveryQuote(deliveryMapboxId!, deliverySessionToken!)
     if (quote.status === 'out_of_zone') {
       res.status(400).json({ error: 'delivery_out_of_zone' })
       return
