@@ -9,6 +9,7 @@ import TimeSelect from '../../../components/TimeSelect'
 import {
   effectiveTotal,
   formatPickupCell,
+  orderProfit,
   packagingCost,
   type OrderPackagingRow,
   type OrderRow,
@@ -920,6 +921,40 @@ function OrderActionButtons({
   )
 }
 
+function DeliveryInfo({
+  order,
+  onFeeChange,
+}: {
+  order: OrderRow
+  onFeeChange: (id: string, fee: number) => void
+}) {
+  if (order.fulfillment_type !== 'delivery') return null
+  return (
+    <div className="flex flex-col gap-0.5 text-xs text-cookie-charcoal/50">
+      <span className="truncate">
+        Delivery: {order.delivery_address}
+        {order.delivery_distance_km != null ? ` · ${order.delivery_distance_km.toFixed(1)} km` : ' · unconfirmed'}
+      </span>
+      <label className="flex items-center gap-1">
+        Fee
+        <input
+          type="number"
+          min={0}
+          defaultValue={order.delivery_fee}
+          onBlur={(event) => {
+            const value = Number(event.target.value)
+            if (Number.isFinite(value) && value !== order.delivery_fee) {
+              onFeeChange(order.id, Math.max(0, Math.round(value)))
+            }
+          }}
+          className="w-16 rounded-lg border border-cookie-charcoal/20 bg-white px-1.5 py-0.5 font-mono text-xs"
+        />
+        den
+      </label>
+    </div>
+  )
+}
+
 function OrderCard({
   order,
   showPackaging,
@@ -929,6 +964,7 @@ function OrderCard({
   onMarkCompleted,
   onDelete,
   onOpenPackaging,
+  onDeliveryFeeChange,
 }: {
   order: OrderRow
   showPackaging: boolean
@@ -938,6 +974,7 @@ function OrderCard({
   onMarkCompleted: (id: string) => void
   onDelete: (order: OrderRow) => void
   onOpenPackaging: (id: string) => void
+  onDeliveryFeeChange: (id: string, fee: number) => void
 }) {
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-cookie-charcoal/15 bg-white p-4">
@@ -955,6 +992,8 @@ function OrderCard({
       <p className="text-sm text-cookie-charcoal/70">
         {formatPickupCell(order.pickup_date, order.pickup_time)}
       </p>
+
+      <DeliveryInfo order={order} onFeeChange={onDeliveryFeeChange} />
 
       <div className="flex flex-col gap-0.5 text-sm text-cookie-charcoal/70">
         {order.order_items.map((item) => (
@@ -1002,6 +1041,13 @@ function OrderCard({
         <span className="text-xs font-bold text-cookie-charcoal/50 uppercase">Total</span>
         <span className="font-mono font-bold text-cookie-brown">{effectiveTotal(order)} den</span>
       </div>
+
+      {showPackaging && (
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-bold text-cookie-charcoal/50 uppercase">Profit</span>
+          <span className="font-mono font-bold text-cookie-brown">{formatDen(orderProfit(order))} den</span>
+        </div>
+      )}
 
       {showPackaging && (
         <button
@@ -1307,6 +1353,13 @@ function OrdersTab({
     }
   }
 
+  async function setOrderDeliveryFee(id: string, fee: number) {
+    const { error } = await supabase.from('orders').update({ delivery_fee: fee }).eq('id', id)
+    if (!error) {
+      setOrders((prev) => prev.map((order) => (order.id === id ? { ...order, delivery_fee: fee } : order)))
+    }
+  }
+
   async function adjustPromoUses(code: string, delta: number) {
     const { data } = await supabase.from('promo_codes').select('id, uses').eq('code', code).single()
     if (!data) return
@@ -1423,6 +1476,7 @@ function OrdersTab({
               <th className="px-3 py-2 text-center">
                 <SortableHeader label="Total" sortKey="total" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
               </th>
+              {statusFilter === 'completed' && <th className="px-3 py-2 text-center">Profit</th>}
               {statusFilter === 'completed' && <th className="px-3 py-2 text-center">Packaging</th>}
               <th className="px-3 py-2" />
             </tr>
@@ -1434,6 +1488,7 @@ function OrdersTab({
                   <p className="font-bold text-cookie-brown">{order.full_name}</p>
                   <p className="text-xs text-cookie-charcoal/50">+389{order.phone}</p>
                   <p className="text-xs text-cookie-charcoal/50">{order.email}</p>
+                  <DeliveryInfo order={order} onFeeChange={setOrderDeliveryFee} />
                 </td>
                 <td className="px-3 py-2 whitespace-nowrap text-cookie-charcoal/70">
                   {formatPickupCell(order.pickup_date, order.pickup_time)}
@@ -1482,6 +1537,11 @@ function OrdersTab({
                   {effectiveTotal(order)} den
                 </td>
                 {statusFilter === 'completed' && (
+                  <td className="px-3 py-2 text-center font-mono font-bold text-cookie-brown">
+                    {formatDen(orderProfit(order))} den
+                  </td>
+                )}
+                {statusFilter === 'completed' && (
                   <td className="px-3 py-2 text-center">
                     <button
                       type="button"
@@ -1525,6 +1585,7 @@ function OrdersTab({
             onMarkCompleted={markCompleted}
             onDelete={setConfirmDelete}
             onOpenPackaging={setPackagingOrderId}
+            onDeliveryFeeChange={setOrderDeliveryFee}
           />
         ))}
         {sortedOrders.length === 0 && (

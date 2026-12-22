@@ -87,6 +87,33 @@ export const ui: Dict = {
     en: 'Payment: done in cash at pickup',
     mk: 'Плаќање: во готово при подигање',
   },
+  fulfillmentPickup: { en: 'Pickup', mk: 'Подигање' },
+  fulfillmentDelivery: { en: 'Delivery', mk: 'Достава' },
+  deliveryDate: { en: 'Delivery date', mk: 'Датум за достава' },
+  deliveryTime: { en: 'Delivery time', mk: 'Час за достава' },
+  deliveryAddressLabel: { en: 'Delivery address', mk: 'Адреса за достава' },
+  deliveryAddressPlaceholder: {
+    en: 'Street and number, Skopje',
+    mk: 'Улица и број, Скопје',
+  },
+  deliveryChecking: { en: 'Checking address…', mk: 'Се проверува адресата…' },
+  deliveryFeeLabel: { en: 'Delivery fee', mk: 'Достава' },
+  deliveryFeeResult: {
+    en: 'Delivery fee: {fee} den ({km} km)',
+    mk: 'Достава: {fee} ден ({km} км)',
+  },
+  deliveryNotFoundNotice: {
+    en: "We couldn't find that address automatically — we'll confirm the exact delivery fee by phone before your order is ready.",
+    mk: 'Не можевме автоматски да ја пронајдеме адресата - ќе ја потврдиме точната цена за достава по телефон.',
+  },
+  deliveryOutOfZoneNotice: {
+    en: "Sorry, we only deliver within about 15km of central Skopje.",
+    mk: 'За жал, доставуваме само во круг од околу 15км од центарот на Скопје.',
+  },
+  deliveryCashPaymentNotice: {
+    en: 'Payment: done in cash on delivery',
+    mk: 'Плаќање: во готово при достава',
+  },
   placeOrder: { en: 'Place order', mk: 'Потврди нарачка' },
   placingOrder: { en: 'Placing order…', mk: 'Се испраќа…' },
   orderSubmitError: {

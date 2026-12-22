@@ -10,7 +10,7 @@ import { useLanguage } from '../i18n/LanguageContext'
 import { t, ui } from '../i18n/translations'
 import { calculateDiscount, type DiscountConfig } from '../lib/discount'
 
-const PICKUP_ADDRESS = 'Prashka 9, 1000 Skopje'
+const PICKUP_ADDRESS = 'Vancho Mickov 2b, 1000 Skopje'
 
 function pad(value: number) {
   return value.toString().padStart(2, '0')
@@ -32,6 +32,14 @@ const TIME_SLOTS = (() => {
 
 const CONFIRMATION_REDIRECT_MS = 4000
 const NOTES_MAX_LENGTH = 500
+
+type DeliveryQuoteState =
+  | { status: 'idle' }
+  | { status: 'checking' }
+  | { status: 'ok'; distanceKm: number; fee: number }
+  | { status: 'not_found' }
+  | { status: 'out_of_zone' }
+  | { status: 'error' }
 
 function CheckoutHead() {
   return (
@@ -75,6 +83,10 @@ function Checkout() {
   const [promoError, setPromoError] = useState(false)
   const [promoValid, setPromoValid] = useState(false)
   const [promoDiscount, setPromoDiscount] = useState<DiscountConfig | null>(null)
+  const [fulfillmentType, setFulfillmentType] = useState<'pickup' | 'delivery'>('pickup')
+  const [deliveryAddress, setDeliveryAddress] = useState('')
+  const [quotedAddress, setQuotedAddress] = useState<string | null>(null)
+  const [deliveryQuote, setDeliveryQuote] = useState<DeliveryQuoteState>({ status: 'idle' })
 
   const discountedTotal =
     promoValid && promoDiscount
@@ -158,9 +170,55 @@ function Checkout() {
     }
   }
 
+  const handleDeliveryAddressChange = (value: string) => {
+    setDeliveryAddress(value)
+    setDeliveryQuote({ status: 'idle' })
+  }
+
+  const handleDeliveryAddressBlur = async () => {
+    const address = deliveryAddress.trim()
+    if (!address) {
+      setDeliveryQuote({ status: 'idle' })
+      return
+    }
+
+    setDeliveryQuote({ status: 'checking' })
+
+    try {
+      const response = await fetch('/api/delivery-quote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ address }),
+      })
+      const body = await response.json().catch(() => null)
+      if (deliveryAddress.trim() !== address) return
+
+      setQuotedAddress(address)
+      if (body?.status === 'ok') {
+        setDeliveryQuote({ status: 'ok', distanceKm: body.distanceKm, fee: body.fee })
+      } else if (body?.status === 'not_found') {
+        setDeliveryQuote({ status: 'not_found' })
+      } else if (body?.status === 'out_of_zone') {
+        setDeliveryQuote({ status: 'out_of_zone' })
+      } else {
+        setDeliveryQuote({ status: 'error' })
+      }
+    } catch {
+      if (deliveryAddress.trim() !== address) return
+      setDeliveryQuote({ status: 'error' })
+    }
+  }
+
+  const deliveryBlocked =
+    fulfillmentType === 'delivery' &&
+    (deliveryQuote.status === 'idle' ||
+      deliveryQuote.status === 'checking' ||
+      deliveryQuote.status === 'out_of_zone' ||
+      quotedAddress !== deliveryAddress.trim())
+
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (!date || !time || submitting) return
+    if (!date || !time || submitting || deliveryBlocked) return
 
     setSubmitting(true)
     setSubmitError(false)
@@ -186,6 +244,8 @@ function Checkout() {
             slug: line.slug,
             quantity: line.quantity,
           })),
+          fulfillmentType,
+          ...(fulfillmentType === 'delivery' ? { deliveryAddress: deliveryAddress.trim() } : {}),
         }),
       })
 
@@ -194,6 +254,8 @@ function Checkout() {
         if (body?.error === 'invalid_promo_code') {
           setPromoValid(false)
           setPromoError(true)
+        } else if (body?.error === 'delivery_out_of_zone') {
+          setDeliveryQuote({ status: 'out_of_zone' })
         } else {
           setSubmitError(true)
         }
@@ -289,6 +351,15 @@ function Checkout() {
           )}
         </div>
 
+        {fulfillmentType === 'delivery' && deliveryQuote.status === 'ok' && (
+          <div className="flex items-center justify-between font-mono text-sm">
+            <span className="text-cookie-charcoal/70">{t(ui, 'deliveryFeeLabel', lang)}</span>
+            <span className="font-bold text-cookie-brown">
+              +{deliveryQuote.fee} {t(ui, 'currency', lang)}
+            </span>
+          </div>
+        )}
+
         <label className="mt-2 flex flex-col gap-1">
           <span className="text-sm font-bold text-cookie-brown uppercase">
             {t(ui, 'promoCode', lang)}
@@ -362,10 +433,74 @@ function Checkout() {
           </div>
         </label>
 
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setFulfillmentType('pickup')}
+            className={`flex-1 rounded-xl border px-4 py-2 text-sm font-bold uppercase ${
+              fulfillmentType === 'pickup'
+                ? 'border-cookie-rust bg-cookie-rust text-cookie-cream'
+                : 'border-cookie-charcoal/20 bg-white text-cookie-charcoal/70'
+            }`}
+          >
+            {t(ui, 'fulfillmentPickup', lang)}
+          </button>
+          <button
+            type="button"
+            onClick={() => setFulfillmentType('delivery')}
+            className={`flex-1 rounded-xl border px-4 py-2 text-sm font-bold uppercase ${
+              fulfillmentType === 'delivery'
+                ? 'border-cookie-rust bg-cookie-rust text-cookie-cream'
+                : 'border-cookie-charcoal/20 bg-white text-cookie-charcoal/70'
+            }`}
+          >
+            {t(ui, 'fulfillmentDelivery', lang)}
+          </button>
+        </div>
+
+        {fulfillmentType === 'delivery' && (
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-bold text-cookie-brown uppercase">
+              {t(ui, 'deliveryAddressLabel', lang)}
+            </span>
+            <input
+              type="text"
+              required
+              value={deliveryAddress}
+              onChange={(event) => handleDeliveryAddressChange(event.target.value)}
+              onBlur={handleDeliveryAddressBlur}
+              placeholder={t(ui, 'deliveryAddressPlaceholder', lang)}
+              className="rounded-xl border border-cookie-charcoal/20 bg-white px-4 py-2 text-cookie-charcoal"
+            />
+            {deliveryQuote.status === 'checking' && (
+              <p className="text-xs font-bold text-cookie-charcoal/60">
+                {t(ui, 'deliveryChecking', lang)}
+              </p>
+            )}
+            {deliveryQuote.status === 'ok' && (
+              <p className="text-xs font-bold text-cookie-brown">
+                {t(ui, 'deliveryFeeResult', lang)
+                  .replace('{fee}', String(deliveryQuote.fee))
+                  .replace('{km}', deliveryQuote.distanceKm.toFixed(1))}
+              </p>
+            )}
+            {(deliveryQuote.status === 'not_found' || deliveryQuote.status === 'error') && (
+              <p className="text-xs font-bold text-cookie-charcoal/60">
+                {t(ui, 'deliveryNotFoundNotice', lang)}
+              </p>
+            )}
+            {deliveryQuote.status === 'out_of_zone' && (
+              <p className="text-xs font-bold text-cookie-rust">
+                {t(ui, 'deliveryOutOfZoneNotice', lang)}
+              </p>
+            )}
+          </label>
+        )}
+
         <div className="flex flex-col gap-4 sm:flex-row">
           <label className="flex flex-1 flex-col gap-1">
             <span className="text-sm font-bold text-cookie-brown uppercase">
-              {t(ui, 'pickupDate', lang)}
+              {t(ui, fulfillmentType === 'delivery' ? 'deliveryDate' : 'pickupDate', lang)}
             </span>
             <DatePicker
               value={date}
@@ -378,7 +513,7 @@ function Checkout() {
 
           <label className="flex flex-1 flex-col gap-1">
             <span className="text-sm font-bold text-cookie-brown uppercase">
-              {t(ui, 'pickupTime', lang)}
+              {t(ui, fulfillmentType === 'delivery' ? 'deliveryTime' : 'pickupTime', lang)}
             </span>
             <TimeSelect
               value={time}
@@ -408,11 +543,17 @@ function Checkout() {
         </label>
 
         <div className="flex flex-col items-center gap-1 rounded-xl border-2 border-cookie-rust bg-cookie-cream/60 px-4 py-3 text-center text-sm">
+          {fulfillmentType === 'pickup' ? (
+            <span className="font-bold text-cookie-brown uppercase">
+              {t(ui, 'pickupAddressLabel', lang)}: {PICKUP_ADDRESS}
+            </span>
+          ) : (
+            <span className="font-bold text-cookie-brown uppercase">
+              {t(ui, 'deliveryAddressLabel', lang)}: {deliveryAddress || '-'}
+            </span>
+          )}
           <span className="font-bold text-cookie-brown uppercase">
-            {t(ui, 'pickupAddressLabel', lang)}: {PICKUP_ADDRESS}
-          </span>
-          <span className="font-bold text-cookie-brown uppercase">
-            {t(ui, 'cashPaymentNotice', lang)}
+            {t(ui, fulfillmentType === 'delivery' ? 'deliveryCashPaymentNotice' : 'cashPaymentNotice', lang)}
           </span>
         </div>
 
@@ -422,7 +563,7 @@ function Checkout() {
 
         <button
           type="submit"
-          disabled={!date || !time || submitting}
+          disabled={!date || !time || submitting || deliveryBlocked}
           className="rounded-full bg-cookie-rust px-6 py-3 text-sm font-bold text-cookie-cream uppercase disabled:opacity-50"
         >
           {submitting ? t(ui, 'placingOrder', lang) : t(ui, 'placeOrder', lang)}

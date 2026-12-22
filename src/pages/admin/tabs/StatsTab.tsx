@@ -4,7 +4,7 @@ import { useMerch } from '../../../data/MerchContext'
 import { useClickOutside } from '../../../hooks/useClickOutside'
 import { supabase } from '../../../lib/supabaseClient'
 import { formatDen } from '../../../lib/format'
-import { packagingCost, type OrderRow } from '../orders'
+import { effectiveTotal, orderProfit, packagingCost, productionCost, type OrderRow } from '../orders'
 
 const HOUR_LABELS = Array.from({ length: 24 }, (_, hour) => hour)
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -153,30 +153,23 @@ function StatsTab({ orders }: { orders: OrderRow[] }) {
       dayCounts[placedAt.getDay()] += 1
 
       let quantity = 0
-      let orderProfit = 0
-      let orderProductionCost = 0
       for (const item of order.order_items) {
-        orderProfit += item.quantity * (item.unit_price - item.unit_cost)
-        orderProductionCost += item.quantity * item.unit_cost
         totalCookiesSold += item.quantity
         quantity += item.quantity
         unitsBySlug.set(item.cookie_slug, (unitsBySlug.get(item.cookie_slug) ?? 0) + item.quantity)
       }
       for (const item of order.order_merch_items) {
-        orderProfit += item.quantity * (item.unit_price - item.unit_cost)
-        orderProductionCost += item.quantity * item.unit_cost
         totalMerchSold += item.quantity
         quantity += item.quantity
         unitsByMerchSlug.set(item.merch_slug, (unitsByMerchSlug.get(item.merch_slug) ?? 0) + item.quantity)
       }
 
-      const orderPackagingCost = packagingCost(order)
-      packagingTotal += orderPackagingCost
-      productionTotal += orderProductionCost
+      packagingTotal += packagingCost(order)
+      productionTotal += productionCost(order)
 
       const discountAmount = order.discount_amount
-      revenue += order.total - discountAmount
-      profit += orderProfit - discountAmount - orderPackagingCost
+      revenue += effectiveTotal(order)
+      profit += orderProfit(order)
       if (order.discount) {
         discountCount += 1
         discountTotal += discountAmount

@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { Resend } from 'resend'
 import { createClient } from '@supabase/supabase-js'
+import { getDeliveryQuote } from './_lib/delivery'
 
 const resend = new Resend(process.env.RESEND_API_KEY)
 const FROM_EMAIL = process.env.RESEND_FROM_EMAIL ?? 'info@codecatcookies.com'
@@ -8,7 +9,7 @@ const FROM = `codecatcookies <${FROM_EMAIL}>`
 const BUSINESS_EMAIL = 'info@codecatcookies.com'
 // Zero-width spaces after each hyphen stop email clients from auto-linking this as a phone number.
 const PICKUP_CONTACT = 'Искра, +389-​71-​245-​330'
-const PICKUP_ADDRESS = 'Prashka 9, 1000 Skopje'
+const PICKUP_ADDRESS = 'Vancho Mickov 2b, 1000 Skopje'
 const LOGO_URL = 'https://www.codecatcookies.com/logo.svg'
 
 const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
@@ -33,6 +34,10 @@ type OrderPayload = {
   lines: OrderLine[]
   total: number
   discountAmount: number
+  fulfillmentType: 'pickup' | 'delivery'
+  deliveryAddress?: string | null
+  deliveryDistanceKm?: number | null
+  deliveryFee: number
 }
 
 type CheckoutItem = { slug: string; quantity: number }
@@ -47,6 +52,8 @@ type CheckoutRequestBody = {
   promoCode?: string
   items: CheckoutItem[]
   merchItems?: CheckoutItem[]
+  fulfillmentType?: 'pickup' | 'delivery'
+  deliveryAddress?: string
 }
 
 const NOTES_MAX_LENGTH = 500
@@ -94,7 +101,10 @@ function isCheckoutRequestBody(body: unknown): body is CheckoutRequestBody {
         (b.promoCode === '' || PROMO_CODE_PATTERN.test(b.promoCode)))) &&
     isCheckoutItemList(b.items) &&
     b.items.length > 0 &&
-    (b.merchItems === undefined || isCheckoutItemList(b.merchItems))
+    (b.merchItems === undefined || isCheckoutItemList(b.merchItems)) &&
+    (b.fulfillmentType === undefined || b.fulfillmentType === 'pickup' || b.fulfillmentType === 'delivery') &&
+    (b.fulfillmentType !== 'delivery' ||
+      (typeof b.deliveryAddress === 'string' && b.deliveryAddress.trim() !== '' && isSafeNotes(b.deliveryAddress)))
   )
 }
 
@@ -171,11 +181,20 @@ function renderDiscountRow(discountAmount: number) {
         </tr>`
 }
 
-function renderOrderSummary(lines: OrderLine[], total: number, discountAmount: number) {
+function renderDeliveryFeeRow(deliveryFee: number) {
+  return `
+        <tr>
+          <td style="padding:6px 0;color:${BRAND.charcoal};font-size:14px;">Delivery fee</td>
+          <td style="padding:6px 0;color:${BRAND.charcoal};font-size:14px;font-weight:700;text-align:right;">+${deliveryFee} den</td>
+        </tr>`
+}
+
+function renderOrderSummary(lines: OrderLine[], total: number, discountAmount: number, deliveryFee: number) {
   return `
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:2px dashed rgba(40,40,40,0.2);border-bottom:2px dashed rgba(40,40,40,0.2);padding:12px 0;margin-bottom:20px;">
                   ${renderItemRows(lines)}
                   ${discountAmount > 0 ? renderDiscountRow(discountAmount) : ''}
+                  ${deliveryFee > 0 ? renderDeliveryFeeRow(deliveryFee) : ''}
                   <tr>
                     <td style="padding:10px 0 0 0;color:${BRAND.brown};font-size:14px;font-weight:800;border-top:2px dashed rgba(40,40,40,0.2);">Total</td>
                     <td style="padding:10px 0 0 0;color:${BRAND.brown};font-size:14px;font-weight:800;text-align:right;border-top:2px dashed rgba(40,40,40,0.2);">${total} den</td>
@@ -183,15 +202,31 @@ function renderOrderSummary(lines: OrderLine[], total: number, discountAmount: n
                 </table>`
 }
 
-function renderPickupBlock(prettyDate: string, time: string) {
+function renderFulfillmentBlock(
+  prettyDate: string,
+  time: string,
+  fulfillmentType: 'pickup' | 'delivery',
+  deliveryAddress?: string | null,
+  deliveryDistanceKm?: number | null,
+) {
+  const isDelivery = fulfillmentType === 'delivery'
+  const addressLine = isDelivery
+    ? escapeHtml(deliveryAddress ?? '')
+    : PICKUP_ADDRESS
+  const distanceLine =
+    isDelivery && deliveryDistanceKm == null
+      ? `<p style="margin:0;color:${BRAND.rust};font-size:14px;">Delivery fee to be confirmed by phone.</p>`
+      : ''
+
   return `
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:${BRAND.honey}22;border-radius:12px;margin-bottom:16px;">
                   <tr>
                     <td style="padding:16px 18px;">
-                      <p style="margin:0 0 6px 0;color:${BRAND.brown};font-size:13px;font-weight:800;text-transform:uppercase;letter-spacing:0.03em;">Pickup</p>
+                      <p style="margin:0 0 6px 0;color:${BRAND.brown};font-size:13px;font-weight:800;text-transform:uppercase;letter-spacing:0.03em;">${isDelivery ? 'Delivery' : 'Pickup'}</p>
                       <p style="margin:0;color:${BRAND.charcoal};font-size:14px;">${prettyDate} at ${time}</p>
                       <p style="margin:0;color:${BRAND.charcoal};font-size:14px;">${PICKUP_CONTACT}</p>
-                      <p style="margin:0;color:${BRAND.charcoal};font-size:14px;">${PICKUP_ADDRESS}</p>
+                      <p style="margin:0;color:${BRAND.charcoal};font-size:14px;">${addressLine}</p>
+                      ${distanceLine}
                     </td>
                   </tr>
                 </table>`
@@ -213,13 +248,14 @@ function renderNotesBlock(notes: string | undefined) {
 }
 
 export function buildCustomerEmail(payload: OrderPayload) {
-  const { fullName, date, time, lines, total, discountAmount } = payload
+  const { fullName, date, time, lines, total, discountAmount, fulfillmentType, deliveryAddress, deliveryDistanceKm, deliveryFee } = payload
   const safeName = escapeHtml(fullName)
   const prettyDate = formatPickupDate(date)
+  const isDelivery = fulfillmentType === 'delivery'
 
   const bodyHtml = `
-                ${renderOrderSummary(lines, total, discountAmount)}
-                ${renderPickupBlock(prettyDate, time)}
+                ${renderOrderSummary(lines, total, discountAmount, deliveryFee)}
+                ${renderFulfillmentBlock(prettyDate, time, fulfillmentType, deliveryAddress, deliveryDistanceKm)}
                 ${CASH_NOTICE_HTML}`
 
   const html = renderShell(`Thanks for your order, ${safeName}!`, bodyHtml)
@@ -228,17 +264,22 @@ export function buildCustomerEmail(payload: OrderPayload) {
     .map((line) => `${line.name} x ${line.quantity} - ${line.price * line.quantity} den`)
     .join('\n')
   const discountText = discountAmount > 0 ? `\nPromo discount: -${discountAmount} den` : ''
-  const text = `Thanks for your order, ${fullName}!\n\n${itemsText}${discountText}\n\nTotal: ${total} den, payable in cash on pickup.\n\nPickup: ${prettyDate} at ${time}\n${PICKUP_CONTACT}\n${PICKUP_ADDRESS}`
+  const deliveryFeeText = deliveryFee > 0 ? `\nDelivery fee: +${deliveryFee} den` : ''
+  const fulfillmentText = isDelivery
+    ? `Delivery: ${prettyDate} at ${time}\n${PICKUP_CONTACT}\n${deliveryAddress}${deliveryDistanceKm == null ? '\nDelivery fee to be confirmed by phone.' : ''}`
+    : `Pickup: ${prettyDate} at ${time}\n${PICKUP_CONTACT}\n${PICKUP_ADDRESS}`
+  const text = `Thanks for your order, ${fullName}!\n\n${itemsText}${discountText}${deliveryFeeText}\n\nTotal: ${total} den, payable in cash on ${isDelivery ? 'delivery' : 'pickup'}.\n\n${fulfillmentText}`
 
   return { html, text }
 }
 
 export function buildBusinessEmail(payload: OrderPayload) {
-  const { fullName, email, phone, date, time, notes, lines, total, discountAmount } = payload
+  const { fullName, email, phone, date, time, notes, lines, total, discountAmount, fulfillmentType, deliveryAddress, deliveryDistanceKm, deliveryFee } = payload
   const safeName = escapeHtml(fullName)
   const safeEmail = escapeHtml(email)
   const fullPhone = `+389${phone}`
   const prettyDate = formatPickupDate(date)
+  const isDelivery = fulfillmentType === 'delivery'
 
   const contactBlock = `
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:20px;">
@@ -255,8 +296,8 @@ export function buildBusinessEmail(payload: OrderPayload) {
 
   const bodyHtml = `
                 ${contactBlock}
-                ${renderOrderSummary(lines, total, discountAmount)}
-                ${renderPickupBlock(prettyDate, time)}
+                ${renderOrderSummary(lines, total, discountAmount, deliveryFee)}
+                ${renderFulfillmentBlock(prettyDate, time, fulfillmentType, deliveryAddress, deliveryDistanceKm)}
                 ${renderNotesBlock(notes)}
                 ${CASH_NOTICE_HTML}`
 
@@ -266,8 +307,12 @@ export function buildBusinessEmail(payload: OrderPayload) {
     .map((line) => `${line.name} x ${line.quantity} - ${line.price * line.quantity} den`)
     .join('\n')
   const discountText = discountAmount > 0 ? `\nPromo discount: -${discountAmount} den` : ''
+  const deliveryFeeText = deliveryFee > 0 ? `\nDelivery fee: +${deliveryFee} den` : ''
   const notesText = notes && notes.trim() ? `\n\nNotes: ${notes}` : ''
-  const text = `${fullName}\n${email}\n${fullPhone}\n\nPickup: ${prettyDate} at ${time}\n${PICKUP_CONTACT}\n${PICKUP_ADDRESS}\n\n${itemsText}${discountText}\n\nTotal: ${total} den (cash on pickup)${notesText}`
+  const fulfillmentText = isDelivery
+    ? `Delivery: ${prettyDate} at ${time}\n${PICKUP_CONTACT}\n${deliveryAddress}${deliveryDistanceKm == null ? '\nDelivery fee to be confirmed by phone.' : ''}`
+    : `Pickup: ${prettyDate} at ${time}\n${PICKUP_CONTACT}\n${PICKUP_ADDRESS}`
+  const text = `${fullName}\n${email}\n${fullPhone}\n\n${fulfillmentText}\n\n${itemsText}${discountText}${deliveryFeeText}\n\nTotal: ${total} den (cash on ${isDelivery ? 'delivery' : 'pickup'})${notesText}`
 
   return { html, text }
 }
@@ -283,7 +328,36 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return
   }
 
-  const { fullName, email, phone, date, time, notes, promoCode, items, merchItems = [] } = req.body
+  const {
+    fullName,
+    email,
+    phone,
+    date,
+    time,
+    notes,
+    promoCode,
+    items,
+    merchItems = [],
+    fulfillmentType = 'pickup',
+    deliveryAddress,
+  } = req.body
+
+  let deliveryFee = 0
+  let deliveryDistanceKm: number | null = null
+  let resolvedDeliveryAddress: string | null = null
+
+  if (fulfillmentType === 'delivery') {
+    resolvedDeliveryAddress = deliveryAddress!.trim()
+    const quote = await getDeliveryQuote(resolvedDeliveryAddress)
+    if (quote.status === 'out_of_zone') {
+      res.status(400).json({ error: 'delivery_out_of_zone' })
+      return
+    }
+    if (quote.status === 'ok') {
+      deliveryFee = quote.fee
+      deliveryDistanceKm = quote.distanceKm
+    }
+  }
 
   const slugs = items.map((item) => item.slug)
   const { data: cookieRows, error: cookiesError } = await supabase
@@ -367,6 +441,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     items: orderItems,
     promo_code: promoCode?.trim() || null,
     merch_items: orderMerchItems,
+    fulfillment_type: fulfillmentType,
+    delivery_address: resolvedDeliveryAddress,
+    delivery_distance_km: deliveryDistanceKm,
+    delivery_fee: deliveryFee,
   })
 
   if (createOrderError) {
@@ -391,8 +469,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     time,
     notes,
     lines,
-    total: total - discountAmount,
+    total: total - discountAmount + deliveryFee,
     discountAmount,
+    fulfillmentType,
+    deliveryAddress: resolvedDeliveryAddress,
+    deliveryDistanceKm,
+    deliveryFee,
   }
   const businessEmail = buildBusinessEmail(orderPayload)
   const customerEmail = buildCustomerEmail(orderPayload)

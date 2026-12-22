@@ -31,7 +31,7 @@ const bakeryJsonLd = {
   email: 'info@codecatcookies.com',
   address: {
     '@type': 'PostalAddress',
-    streetAddress: 'Prashka 9',
+    streetAddress: 'Vancho Mickov 2b',
     addressLocality: 'Skopje',
     postalCode: '1000',
     addressCountry: 'MK',

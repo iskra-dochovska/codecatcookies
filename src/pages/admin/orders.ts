@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabaseClient'
+import { FUEL_COST_PER_KM } from '../../lib/deliveryConstants'
 
 export type OrderItemRow = {
   id: string
@@ -29,6 +30,8 @@ export type OrderPackagingRow = {
   unit_price: number
 }
 
+export type FulfillmentType = 'pickup' | 'delivery'
+
 export type OrderRow = {
   id: string
   created_at: string
@@ -43,6 +46,10 @@ export type OrderRow = {
   discount: boolean
   discount_amount: number
   promo_code: string | null
+  fulfillment_type: FulfillmentType
+  delivery_address: string | null
+  delivery_distance_km: number | null
+  delivery_fee: number
   order_items: OrderItemRow[]
   order_merch_items: OrderMerchItemRow[]
   order_packaging: OrderPackagingRow[]
@@ -57,7 +64,22 @@ export function packagingCost(order: OrderRow) {
 }
 
 export function effectiveTotal(order: OrderRow) {
-  return order.total - order.discount_amount
+  return order.total - order.discount_amount + order.delivery_fee
+}
+
+export function productionCost(order: OrderRow) {
+  const cookieCost = order.order_items.reduce((sum, item) => sum + item.quantity * item.unit_cost, 0)
+  const merchCost = order.order_merch_items.reduce((sum, item) => sum + item.quantity * item.unit_cost, 0)
+  return cookieCost + merchCost
+}
+
+export function deliveryFuelCost(order: OrderRow) {
+  if (order.fulfillment_type !== 'delivery' || order.delivery_distance_km == null) return 0
+  return order.delivery_distance_km * 2 * FUEL_COST_PER_KM
+}
+
+export function orderProfit(order: OrderRow) {
+  return effectiveTotal(order) - productionCost(order) - packagingCost(order) - deliveryFuelCost(order)
 }
 
 export function formatPickupCell(pickupDate: string, pickupTime: string) {
