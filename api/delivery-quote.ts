@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import { getDeliveryQuote } from './_lib/delivery'
+import { getDeliveryQuote } from './_lib/delivery.js'
 
 const ID_MAX_LENGTH = 200
 

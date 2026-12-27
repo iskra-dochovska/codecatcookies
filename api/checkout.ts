@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { Resend } from 'resend'
 import { createClient } from '@supabase/supabase-js'
-import { getDeliveryQuote } from './_lib/delivery'
+import { getDeliveryQuote } from './_lib/delivery.js'
 
 const resend = new Resend(process.env.RESEND_API_KEY)
 const FROM_EMAIL = process.env.RESEND_FROM_EMAIL ?? 'info@codecatcookies.com'

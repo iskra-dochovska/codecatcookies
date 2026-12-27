@@ -1,4 +1,4 @@
-import { FEE_BANDS, HOME_LAT, HOME_LNG, MAX_RADIUS_KM, ROAD_FACTOR, feeForDistance } from '../../src/lib/deliveryConstants'
+import { FEE_BANDS, HOME_LAT, HOME_LNG, MAX_RADIUS_KM, ROAD_FACTOR, feeForDistance } from '../../src/lib/deliveryConstants.js'
 
 const MAPBOX_TOKEN = process.env.VITE_MAPBOX_TOKEN
 
